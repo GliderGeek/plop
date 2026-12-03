@@ -24,7 +24,9 @@
   {% for x in b.regels %}{% set r = x.r %}
   <div class="bon-regel">
     <div class="klant-kop">
-      <span>{{ r.aantal }} × {{ r.naam }}</span>
+      <span>{{ r.aantal }} × {{ r.naam }}
+        <a class="info-knop {{ 'leeg' if r.wine_id not in info }}" href="{{ url_for('wijn', wine_id=r.wine_id) }}"
+           title="Beschrijving en foto" aria-label="Beschrijving en foto van {{ r.naam }}">i</a></span>
       <span class="chip {{ r.categorie }}">{{ CATEGORIEEN[r.categorie] }}</span>
       {% if r.prijs is not none %}<span class="klein-tekst">{{ r.prijs|euro }} p/fl.</span>{% endif %}
     </div>

@@ -32,3 +32,11 @@ def test_grafiek_schaal():
 def test_grafiek_zonder_jaren():
     g = presentatie.kolommen_grafiek([])
     assert g["kolommen"] == [] and [t["v"] for t in g["ticks"]] == [0, 100]
+
+
+def test_markdown():
+    html = presentatie.markdown("Intro **vet**\nnog\n\n- **Smaak:** fris\n* twee\n\n<script>x</script>")
+    assert html == ("<p>Intro <strong>vet</strong> nog</p>"
+                    "<ul><li><strong>Smaak:</strong> fris</li><li>twee</li></ul>"
+                    "<p>&lt;script&gt;x&lt;/script&gt;</p>")
+    assert presentatie.markdown("") == ""

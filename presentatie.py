@@ -1,5 +1,9 @@
 """Weergave: getallen en namen voor de templates en de geometrie van de grafiek. Geen Flask, geen database."""
 
+import re
+
+from markupsafe import Markup, escape
+
 from logic import SOORTEN
 
 
@@ -22,7 +26,41 @@ def kortnaam(naam):
     return naam.replace(" tradition", "")
 
 
-FILTERS = {"euro": euro, "cent": cent, "getal": getal, "kortnaam": kortnaam}
+def markdown_blokken(tekst):
+    """Het kleine beetje markdown van de wijnbeschrijvingen: [(soort, tekst)] met soort 'p' (alinea)
+    of 'li' (regel die met '- ' of '* ' begint). Regels van één alinea worden samengevoegd;
+    **vet** blijft in de tekst staan."""
+    blokken, vorige_leeg = [], True
+    for regel in (tekst or "").replace("\r\n", "\n").split("\n"):
+        regel = regel.strip()
+        if m := re.match(r"[-*]\s+(.*)", regel):
+            blokken.append(("li", m.group(1)))
+        elif regel and blokken and blokken[-1][0] == "p" and not vorige_leeg:
+            blokken[-1] = ("p", blokken[-1][1] + " " + regel)
+        elif regel:
+            blokken.append(("p", regel))
+        vorige_leeg = not regel
+    return blokken
+
+
+def _vet(tekst):
+    return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", str(escape(tekst)))
+
+
+def markdown(tekst):
+    """Beschrijving → veilige HTML: alinea's, bullets en **vet**."""
+    html, in_lijst = [], False
+    for soort, t in markdown_blokken(tekst):
+        if (soort == "li") != in_lijst:
+            html.append("<ul>" if soort == "li" else "</ul>")
+            in_lijst = soort == "li"
+        html.append(f"<li>{_vet(t)}</li>" if soort == "li" else f"<p>{_vet(t)}</p>")
+    if in_lijst:
+        html.append("</ul>")
+    return Markup("".join(html))
+
+
+FILTERS = {"euro": euro, "cent": cent, "getal": getal, "kortnaam": kortnaam, "markdown": markdown}
 
 
 def kolommen_grafiek(stat, hoogte=180, boven=28, breedte=24, gat=2):

@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "partials/iconen.html" import icoon %}
+{% block main %}
+<p><a href="{{ url_for('aankopen') }}">← Aankopen</a></p>
+<h1>{{ i.wijn.naam }}</h1>
+
+<form class="kaart" method="post" enctype="multipart/form-data" hx-boost="false"
+      data-bewaak="De wijzigingen zijn nog niet opgeslagen. Weggooien?">
+  <div class="foto-veld">
+    {% set src = url_for('wijn_foto', wine_id=i.wijn.id, v=i.foto_versie) if i.foto_versie else '' %}
+    <input type="file" id="foto-kiezer" name="foto" accept="image/*" hidden data-foto-kiezer>
+    {# met foto: tik = groot bekijken, daar staan ook vervangen en verwijderen #}
+    <button type="button" class="foto-knop" popovertarget="foto-groot" aria-label="Foto bekijken of wijzigen"
+            data-foto-tegel {{ 'hidden' if not i.foto_versie }}>
+      <img class="wijn-foto-klein" data-foto-voorbeeld alt="" src="{{ src }}">
+    </button>
+    {# zonder foto: tik op de camera om er een te kiezen #}
+    <label for="foto-kiezer" class="foto-leeg" data-foto-leeg aria-label="Foto toevoegen" title="Foto toevoegen"
+           {{ 'hidden' if i.foto_versie }}>{{ icoon('camera') }}</label>
+    <div popover id="foto-groot" class="foto-groot">
+      <div class="foto-groot-kader">
+        <img data-foto-voorbeeld alt="" src="{{ src }}">
+        <button type="button" class="foto-sluit" popovertarget="foto-groot" popovertargetaction="hide"
+                aria-label="Sluiten" title="Sluiten">✕</button>
+      </div>
+      <div class="foto-groot-acties">
+        <label for="foto-kiezer" class="foto-groot-link">{{ icoon('camera') }} Vervangen</label>
+        {% if i.foto_versie %}
+        <button class="foto-groot-link" name="foto_weg" value="1" onclick="return confirm('Foto verwijderen?')">{{ icoon('prullenbak') }} Verwijderen</button>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <label for="beschrijving">Beschrijving</label>
+  <div class="md-veld">
+    <textarea id="beschrijving" name="beschrijving" rows="12">{{ i.beschrijving }}</textarea>
+    <div class="md-voorbeeld beschrijving" hidden></div>
+    <button type="button" class="icoon-knop" data-voorbeeld="{{ url_for('voorbeeld') }}" aria-pressed="false"
+            aria-label="Voorbeeld tonen" title="Voorbeeld tonen">
+      <span class="oog-open">{{ icoon('oog') }}</span><span class="oog-dicht">{{ icoon('oog-dicht') }}</span>
+    </button>
+  </div>
+  <p class="uitleg">**vet** wordt <strong>vet</strong>; regels die met - beginnen worden bullets.</p>
+  <button>Opslaan</button>
+</form>
+
+{% if bronnen %}
+<h2>Overnemen</h2>
+<form class="kaart" method="post" action="{{ url_for('wijn_overnemen', wine_id=i.wijn.id) }}"
+      {% if i.beschrijving or i.foto_versie %}hx-confirm="De huidige beschrijving en foto worden overschreven. Doorgaan?"{% endif %}>
+  <label>Beschrijving en foto kopiëren van
+    <select name="bron_id">
+      {% for b in bronnen %}<option value="{{ b.id }}">{{ b.jaar }} · {{ b.naam }}</option>{% endfor %}
+    </select>
+  </label>
+  <button class="secundair">Overnemen</button>
+</form>
+{% endif %}
+{% endblock %}

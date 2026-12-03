@@ -461,3 +461,64 @@ label[for=wachtwoord] { margin-bottom: 4px; }
   position: fixed; z-index: 20; pointer-events: none; padding: 6px 10px; border-radius: 6px; font-size: .85rem;
   background: var(--tekst); color: var(--kaart); box-shadow: 0 4px 12px rgb(0 0 0 / .2); white-space: nowrap;
 }
+
+/* wijninfo: i-tje, popup met foto en beschrijving, bewerkpagina */
+.info-knop {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px;
+  min-height: 0; padding: 0; margin-left: 6px; vertical-align: middle; border-radius: 50%;
+  background: var(--accent); border: 1.5px solid var(--accent); color: var(--accent-tekst);
+  font: italic 700 .8rem/1 Georgia, serif; text-decoration: none;
+}
+/* nog geen beschrijving of foto: gestippeld en vaag */
+.info-knop.leeg { background: none; border: 1.5px dashed var(--zacht); color: var(--zacht); opacity: .55; }
+.wijn-foto { display: block; max-width: 100%; max-height: min(220px, 30vh); margin: 0 auto 10px; border-radius: 10px; }
+.popup-kop { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin: -6px -6px 6px 0; }
+.popup-kop h3 { margin: 6px 0 0; }
+.wijn-popup { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
+.beschrijving { font-size: .95rem; }
+.beschrijving p { margin: 0 0 8px; }
+.beschrijving ul { margin: 0 0 8px; padding-left: 20px; }
+.beschrijving li { margin-bottom: 4px; }
+.foto-veld { display: flex; margin: 4px 0 16px; }  /* ruimte voor de knopjes die over de rand steken */
+.wijn-foto-klein { width: 96px; height: 128px; object-fit: contain; background: #fff; border-radius: 8px; border: 1px solid var(--rand); }  /* hele foto, ook smalle flessen */
+.foto-knop[hidden], .foto-leeg[hidden] { display: none; }
+.foto-leeg {
+  display: flex; align-items: center; justify-content: center; width: 96px; height: 128px; margin: 0;
+  border: 1.5px dashed var(--zacht); border-radius: 8px; color: var(--accent); cursor: pointer;
+}
+.foto-leeg svg { width: 32px; height: 32px; }
+/* beschrijving met oogje rechtsboven: wisselt tussen tekstveld en voorbeeld */
+.md-veld { position: relative; margin-bottom: 4px; }
+.md-veld textarea { display: block; padding-right: 44px; }
+.md-voorbeeld { padding: 8px 44px 8px 10px; border: 1px dashed var(--veld-rand); border-radius: 8px; }
+.md-veld .icoon-knop { position: absolute; top: 4px; right: 4px; }
+.md-veld span { display: contents; }
+.md-veld .oog-dicht, .md-veld [aria-pressed=true] .oog-open { display: none; }
+.md-veld [aria-pressed=true] .oog-dicht { display: contents; }
+label[for=beschrijving] { margin-bottom: 4px; }
+.foto-knop { padding: 0; min-height: 0; background: none; border-radius: 8px; cursor: zoom-in; }
+.foto-knop[hidden] { display: none; }
+.wijn-foto-klein { display: block; }
+.foto-groot { padding: 0; border: 0; background: none; max-width: calc(100vw - 32px); }
+.foto-groot::backdrop { background: rgba(0, 0, 0, .7); }
+.foto-groot img { display: block; margin: 0 auto; max-width: calc(100vw - 32px); max-height: calc(100dvh - 110px); border-radius: 10px; background: #fff; }
+.foto-groot-kader { position: relative; }
+.foto-sluit {
+  position: absolute; top: 8px; right: 8px; width: 36px; height: 36px; min-height: 0; padding: 0; border-radius: 50%;
+  background: rgb(0 0 0 / .55); color: #fff; font-size: 1rem; font-weight: 400;
+}
+.foto-groot-acties { display: flex; justify-content: center; gap: 24px; margin-top: 12px; }
+.foto-groot-link {
+  flex-direction: row; align-items: center; gap: 6px; margin: 0; min-height: 36px; padding: 4px 6px;
+  background: none; border: 0; color: rgb(255 255 255 / .8); font-size: .9rem; font-weight: 500; cursor: pointer;
+}
+.foto-groot-link:hover { color: #fff; }
+.foto-groot-link svg { width: 16px; height: 16px; }
+
+/* actiemenu van een bestelling */
+.actie-menu button, .actie-menu a {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 10px;
+  background: none; color: var(--tekst); font-weight: 600; text-align: left; border-radius: 8px; text-decoration: none;
+}
+.actie-menu button:hover, .actie-menu a:hover { background: var(--basis); }
+.actie-menu form { margin: 0; }

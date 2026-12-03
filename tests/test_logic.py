@@ -713,3 +713,94 @@ def test_via(conn):
     assert logic.via(conn, J, "dd")["code"] == "dd"
     assert logic.via(conn, J, "xx") is None
     assert logic.via(conn, J + 1, "dd") is None
+
+
+# --- wijninfo ----------------------------------------------------------------
+
+def foto(breedte=2400, hoogte=1600, formaat="PNG"):
+    from io import BytesIO
+    from PIL import Image
+    uit = BytesIO()
+    Image.new("RGB", (breedte, hoogte), "gold").save(uit, formaat)
+    return uit.getvalue()
+
+
+def test_wijninfo_opslaan_en_lezen(conn, scenario):
+    w = scenario["juliette"]
+    logic.wijn_info_opslaan(conn, J, w, "  **Fris**\n- appel  ", foto())
+    i = logic.wijn_info(conn, J, w)
+    assert i["beschrijving"] == "**Fris**\n- appel" and i["foto_versie"]
+    from PIL import Image
+    from io import BytesIO
+    img = Image.open(BytesIO(logic.wijn_foto(conn, J, w)))
+    assert img.format == "JPEG" and max(img.size) == logic.FOTO_MAX
+    assert set(logic.wijnen_met_info(conn, J)) == {w}
+    logic.wijn_info_opslaan(conn, J, w, "anders")  # zonder nieuwe foto: foto blijft
+    assert logic.wijn_foto(conn, J, w)
+    logic.wijn_info_opslaan(conn, J, w, "", foto(), foto_weg=True)  # verwijderen gaat voor
+    assert logic.wijn_foto(conn, J, w) is None and logic.wijnen_met_info(conn, J) == {}
+
+
+def test_ongeldige_foto(conn, scenario):
+    with pytest.raises(ValidatieFout):
+        logic.wijn_info_opslaan(conn, J, scenario["juliette"], "", b"geen foto")
+
+
+def test_wijninfo_verdwijnt_met_de_wijn(conn):
+    bon = logic.aankoop_opslaan(conn, J, None, "", [regel("Krug", {"dd": 1})])
+    logic.wijn_info_opslaan(conn, J, wijn_id(conn, "Krug"), "lekker")
+    logic.aankoop_verwijderen(conn, J, bon)
+    assert conn.execute("SELECT COUNT(*) FROM wijn_info").fetchone()[0] == 0
+
+
+def bon_regels(conn, bon):
+    return [{"naam": x["r"]["naam"], "categorie": x["r"]["categorie"], "prijs": x["r"]["prijs"],
+             "verdeling": x["verdeling"], "wine_id": x["r"]["wine_id"]}
+            for x in logic.aankopen(conn, J, bon)[0]["regels"]]
+
+
+def test_hernoemen_in_bon_houdt_info_en_toekenningen(conn, scenario):
+    w = scenario["juliette"]
+    logic.wijn_info_opslaan(conn, J, w, "lekker")
+    logic.toekenning_wijzig(conn, J, scenario["joris"], w, 1)
+    regels = bon_regels(conn, scenario["bon"])
+    regels[0]["naam"] = "Tissier Saveur de Juliette"
+    logic.aankoop_opslaan(conn, J, scenario["bon"], "Tissier", regels)
+    assert logic.wijn(conn, J, w)["naam"] == "Tissier Saveur de Juliette"
+    assert logic.wijn_info(conn, J, w)["beschrijving"] == "lekker"
+    assert logic.klant(conn, J, scenario["joris"])["toekenningen"][0]["wine_id"] == w
+
+
+def test_hernoemen_naar_bestaande_wijn_kiest_die_wijn(conn, scenario):
+    logic.aankoop_opslaan(conn, J, None, "", [regel("Krug", {"dd": 1})])
+    regels = bon_regels(conn, scenario["bon"])
+    regels[0]["naam"] = "krug"
+    logic.aankoop_opslaan(conn, J, scenario["bon"], "Tissier", regels)
+    assert [x[0] for x in verdelingen(conn, scenario["bon"])] == ["Krug"]
+    assert logic.wijn(conn, J, scenario["juliette"]) is None  # opgeruimd
+
+
+def test_oude_naam_nog_op_de_bon_hernoemt_niet(conn, scenario):
+    regels = bon_regels(conn, scenario["bon"])
+    regels.append({**regels[0], "naam": "Nieuw", "verdeling": {"dd": 1}})
+    logic.aankoop_opslaan(conn, J, scenario["bon"], "Tissier", regels)
+    assert sorted(x[0] for x in verdelingen(conn, scenario["bon"])) == ["Nieuw", "Tissier Juliette"]
+
+
+def test_info_overnemen_over_jaren_heen(conn, scenario):
+    oud = scenario["juliette"]
+    logic.wijn_info_opslaan(conn, J, oud, "uit het oude jaar", foto())
+    logic.jaar_aanmaken(conn, J + 1)
+    logic.aankoop_opslaan(conn, J + 1, None, "", [regel("Juliette Tissier", {"dd": 1}),
+                                                 regel("Krug", {"dd": 1}, "luxe")])
+    nieuw = conn.execute("SELECT id FROM wine WHERE jaar = ? AND naam = 'Juliette Tissier'", (J + 1,)).fetchone()["id"]
+    logic.wijn_info_opslaan(conn, J + 1, wijn_id(conn, "Krug"), "champagne")
+    assert [b["naam"] for b in logic.info_bronnen(conn, nieuw)] == ["Tissier Juliette", "Krug"]
+    logic.info_overnemen(conn, J + 1, nieuw, oud)
+    assert logic.wijn_info(conn, J + 1, nieuw)["beschrijving"] == "uit het oude jaar"
+    assert logic.wijn_foto(conn, J + 1, nieuw) == logic.wijn_foto(conn, J, oud)
+    # een kopie: aanpassen laat het origineel staan; en terug naar het oude jaar kan ook
+    logic.wijn_info_opslaan(conn, J + 1, nieuw, "nieuwer")
+    assert logic.wijn_info(conn, J, oud)["beschrijving"] == "uit het oude jaar"
+    logic.info_overnemen(conn, J, oud, nieuw)
+    assert logic.wijn_info(conn, J, oud)["beschrijving"] == "nieuwer"

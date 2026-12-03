@@ -193,7 +193,8 @@ document.addEventListener("submit", (e) => {
 document.addEventListener("click", (e) => {
   const link = e.target.closest("a[href]");
   if (!link || !onopgeslagen()) return;
-  if (!confirm("De aankoop is nog niet opgeslagen. Wijzigingen weggooien?")) {
+  const form = document.querySelector("form[data-bewaak]");
+  if (!confirm(form.dataset.bewaak || "De aankoop is nog niet opgeslagen. Wijzigingen weggooien?")) {
     e.preventDefault();
     e.stopPropagation();
   }
@@ -336,3 +337,32 @@ document.addEventListener("focusin", (e) => {
   toonTip(el, r.left + r.width / 2, r.top);
 });
 document.addEventListener("focusout", verbergTip);
+
+// Oogje bij een beschrijving: wisselen tussen tekstveld en voorbeeld (de server zet de markdown om).
+document.addEventListener("click", async (e) => {
+  const knop = e.target.closest("[data-voorbeeld]");
+  if (!knop) return;
+  const veld = knop.closest(".md-veld");
+  const tekst = veld.querySelector("textarea");
+  const voorbeeld = veld.querySelector(".md-voorbeeld");
+  const tonen = voorbeeld.hidden;
+  if (tonen) {
+    const r = await fetch(knop.dataset.voorbeeld, { method: "POST", body: new URLSearchParams({ beschrijving: tekst.value }) });
+    voorbeeld.innerHTML = await r.text();
+    voorbeeld.style.minHeight = `${tekst.offsetHeight}px`;
+  }
+  voorbeeld.hidden = !tonen;
+  tekst.hidden = tonen;
+  knop.setAttribute("aria-pressed", tonen);
+});
+
+// Gekozen foto meteen laten zien; opgeslagen wordt hij met de knop Opslaan.
+document.addEventListener("change", (e) => {
+  if (!e.target.matches("[data-foto-kiezer]") || !e.target.files[0]) return;
+  const form = e.target.closest("form");
+  const url = URL.createObjectURL(e.target.files[0]);
+  form.querySelectorAll("[data-foto-voorbeeld]").forEach((img) => { img.src = url; });
+  form.querySelector("[data-foto-tegel]").hidden = false;
+  form.querySelector("[data-foto-leeg]").hidden = true;
+  form.querySelector("#foto-groot")?.hidePopover();  // terug naar het formulier om op te slaan
+});

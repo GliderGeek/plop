@@ -1,7 +1,13 @@
 """Berekeningen en mutaties. Alles wat getallen afleidt of invoer valideert zit hier."""
 
+import difflib
 import math
+import re
+import unicodedata
 from collections import defaultdict
+from io import BytesIO
+
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 import db
 from db import tx
@@ -569,8 +575,12 @@ def aankoop_opslaan(conn, jaar, aankoop_id, omschrijving, regels, versie=None, b
                 "INSERT INTO aankoop (jaar, omschrijving, betaald_door) VALUES (?, ?, ?)",
                 (jaar, omschrijving, betaald_door)
             ).lastrowid
+        # alleen hernoemen als de oude naam niet meer op deze bon staat (dan is het die wijn nog)
+        namen = {r["naam"].lower() for r in schoon}
+        oud = {w["id"]: w["naam"].lower() for w in wijnen(conn, jaar)}
         for r in schoon:
-            wine_id = _wijn_voor(conn, jaar, r["naam"], r["categorie"])
+            hernoem = r["wine_id"] if oud.get(r["wine_id"]) not in namen else None
+            wine_id = _wijn_voor(conn, jaar, r["naam"], r["categorie"], hernoem)
             regel_id = conn.execute(
                 "INSERT INTO aankoop_regel (aankoop_id, wine_id, aantal, prijs) VALUES (?, ?, ?, ?)",
                 (aankoop_id, wine_id, r["aantal"], r["prijs"]),
@@ -593,8 +603,12 @@ def _regel(r):
     if not verdeling:
         raise ValidatieFout(f"{naam}: verdeel minimaal één fles.")
     # het aantal van de regel is de som van de verdeling
+    try:
+        wine_id = int(r.get("wine_id") or 0) or None
+    except ValueError:
+        wine_id = None
     return {"naam": naam, "categorie": r.get("categorie") or None, "aantal": sum(verdeling.values()),
-            "prijs": _prijs(r.get("prijs")), "verdeling": verdeling}
+            "prijs": _prijs(r.get("prijs")), "verdeling": verdeling, "wine_id": wine_id}
 
 
 def _geen_tegenstrijdige_categorie(regels):
@@ -608,10 +622,16 @@ def _geen_tegenstrijdige_categorie(regels):
             raise ValidatieFout(f"{r['naam']}: staat twee keer op de bon met een andere categorie.")
 
 
-def _wijn_voor(conn, jaar, naam, categorie):
+def _wijn_voor(conn, jaar, naam, categorie, wine_id=None):
     """Wijn op naam opzoeken of aanmaken. Vaste basisflessen hebben hun eigen categorie;
-    voor een nieuwe wijn is een categorie verplicht."""
+    voor een nieuwe wijn is een categorie verplicht. Met wine_id (de wijn waar de regel al naar
+    wees) en een naam die nog niet bestaat, wordt die wijn hernoemd, overal: zo blijven zijn
+    toekenningen en info staan."""
     w = conn.execute("SELECT * FROM wine WHERE jaar = ? AND naam = ? COLLATE NOCASE", (jaar, naam)).fetchone()
+    oud = wijn(conn, jaar, wine_id) if wine_id else None
+    if oud and not oud["is_vast"] and (w is None or w["id"] == oud["id"]) and oud["naam"] != naam:
+        conn.execute("UPDATE wine SET naam = ? WHERE id = ?", (naam, oud["id"]))
+        w = wijn(conn, jaar, oud["id"])
     if w is None:
         if categorie not in ZOEK_CATEGORIEEN:
             raise ValidatieFout(f"{naam}: kies een categorie.")
@@ -652,6 +672,103 @@ def aankoop_verwijderen(conn, jaar, aankoop_id):
         conn.execute("DELETE FROM aankoop WHERE id=? AND jaar=?", (aankoop_id, jaar))
         controleer(conn, jaar)
         _ruim_wijnen_op(conn, jaar)
+
+
+# --- wijninfo ----------------------------------------------------------------
+# Beschrijving (markdown) en foto per wijn, in wijn_info; verdwijnt met de wijn (cascade).
+
+FOTO_MAX = 1200  # px, langste zijde
+
+
+def wijn_info(conn, jaar, wine_id):
+    """{wijn, beschrijving, foto_versie} of None; foto_versie is None zonder foto."""
+    w = wijn(conn, jaar, wine_id)
+    if w is None:
+        return None
+    i = conn.execute("SELECT beschrijving, length(foto) n FROM wijn_info WHERE wine_id = ?", (wine_id,)).fetchone()
+    return {"wijn": w, "beschrijving": i["beschrijving"] if i else "", "foto_versie": i["n"] if i else None}
+
+
+def wijn_foto(conn, jaar, wine_id):
+    r = conn.execute(
+        "SELECT i.foto FROM wijn_info i JOIN wine w ON w.id = i.wine_id WHERE w.id = ? AND w.jaar = ?",
+        (wine_id, jaar),
+    ).fetchone()
+    return r["foto"] if r else None
+
+
+def wijnen_met_info(conn, jaar):
+    """{wine_id: {naam, beschrijving, foto_versie}} voor de wijnen van dit jaar met tekst of foto."""
+    return {r["id"]: dict(r) for r in conn.execute(
+        """SELECT w.id, w.naam, i.beschrijving, length(i.foto) foto_versie
+           FROM wijn_info i JOIN wine w ON w.id = i.wine_id
+           WHERE w.jaar = ? AND (i.beschrijving <> '' OR i.foto IS NOT NULL)""",
+        (jaar,),
+    )}
+
+
+def verklein_foto(data):
+    """Foto (elk formaat dat Pillow kent) → JPEG van hoogstens FOTO_MAX px, rechtop gezet."""
+    try:
+        img = Image.open(BytesIO(data))
+        img = ImageOps.exif_transpose(img).convert("RGBA")
+        wit = Image.new("RGBA", img.size, "white")  # transparant (productfoto's) wordt wit, niet zwart
+        img = Image.alpha_composite(wit, img).convert("RGB")
+    except (UnidentifiedImageError, OSError, ValueError):
+        raise ValidatieFout("Dit is geen geldige foto.")
+    img.thumbnail((FOTO_MAX, FOTO_MAX))
+    uit = BytesIO()
+    img.save(uit, "JPEG", quality=85, optimize=True)
+    return uit.getvalue()
+
+
+def wijn_info_opslaan(conn, jaar, wine_id, beschrijving, foto=None, foto_weg=False):
+    """Beschrijving opslaan; met foto (bytes) een nieuwe foto, met foto_weg zonder foto."""
+    foto = verklein_foto(foto) if foto and not foto_weg else None
+    with tx(conn):
+        _bestaande_wijn(conn, jaar, wine_id)
+        conn.execute("INSERT OR IGNORE INTO wijn_info (wine_id) VALUES (?)", (wine_id,))
+        conn.execute("UPDATE wijn_info SET beschrijving = ? WHERE wine_id = ?",
+                     ((beschrijving or "").strip(), wine_id))
+        if foto or foto_weg:
+            conn.execute("UPDATE wijn_info SET foto = ? WHERE wine_id = ?", (foto, wine_id))
+
+
+def info_overnemen(conn, jaar, wine_id, bron_id):
+    """Beschrijving en foto kopiëren van een wijn uit elk jaar; overschrijft wat er staat."""
+    with tx(conn):
+        _bestaande_wijn(conn, jaar, wine_id)
+        bron = conn.execute("SELECT beschrijving, foto FROM wijn_info WHERE wine_id = ?", (bron_id,)).fetchone()
+        if bron is None:
+            raise ValidatieFout("Die wijn heeft geen beschrijving of foto (meer).")
+        conn.execute("INSERT OR REPLACE INTO wijn_info (wine_id, beschrijving, foto) VALUES (?, ?, ?)",
+                     (wine_id, bron["beschrijving"], bron["foto"]))
+
+
+def _woorden(naam):
+    """'Moussé - Eugène' → ['mousse', 'eugene']."""
+    kaal = unicodedata.normalize("NFKD", naam.lower()).encode("ascii", "ignore").decode()
+    return re.findall(r"[a-z0-9]+", kaal)
+
+
+def info_bronnen(conn, wine_id):
+    """Andere wijnen met info, uit alle jaren, de best lijkende naam eerst: [{id, jaar, naam}]."""
+    w = conn.execute("SELECT naam FROM wine WHERE id = ?", (wine_id,)).fetchone()
+    if w is None:
+        return []
+    doel = _woorden(w["naam"])
+
+    def score(r):
+        woorden = _woorden(r["naam"])
+        gedeeld = len(set(doel) & set(woorden)) / max(len(set(doel)), 1)
+        return gedeeld, difflib.SequenceMatcher(None, " ".join(doel), " ".join(woorden)).ratio()
+
+    rijen = conn.execute(
+        """SELECT w.id, w.jaar, w.naam FROM wijn_info i JOIN wine w ON w.id = i.wine_id
+           WHERE w.id <> ? AND (i.beschrijving <> '' OR i.foto IS NOT NULL)""",
+        (wine_id,),
+    ).fetchall()
+    return [dict(r) for r in sorted(rijen, key=lambda r: (*score(r), r["jaar"]), reverse=True)]
 
 
 # --- overige aankopen -------------------------------------------------------------

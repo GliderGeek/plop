@@ -1,0 +1,16 @@
+{# i-tje naast een wijnnaam; opent de popup van info_popups #}
+{% macro info_knop(wine_id) %}<button type="button" class="info-knop" popovertarget="info-{{ wine_id }}" aria-label="Over deze wijn" title="Over deze wijn">i</button>{% endmacro %}
+
+{# één popup per wijn met info; de foto laadt pas als de popup opengaat #}
+{% macro info_popups(ids, info) %}
+{% for id in ids|unique if id in info %}{% set i = info[id] %}
+<div popover id="info-{{ id }}" class="popup wijn-popup">
+  <div class="popup-kop">
+    <h3>{{ i.naam }}</h3>
+    <button type="button" class="icoon-knop" popovertarget="info-{{ id }}" popovertargetaction="hide" aria-label="Sluiten" title="Sluiten">✕</button>
+  </div>
+  {% if i.foto_versie %}<img class="wijn-foto" loading="lazy" alt="" src="{{ url_for('wijn_foto', wine_id=id, v=i.foto_versie) }}">{% endif %}
+  <div class="beschrijving">{{ i.beschrijving|markdown }}</div>
+</div>
+{% endfor %}
+{% endmacro %}

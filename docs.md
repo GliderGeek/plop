@@ -23,3 +23,8 @@ De knop *Backup* onderaan het overzicht downloadt een Excel-bestand met tijdstip
 Schemawijzigingen voor bestaande databases staan als kleine migraties in `migraties.py` en draaien automatisch bij het starten.
 
 Het project gebruikt [uv](https://docs.astral.sh/uv/). De Python-versie staat in `.python-version` (3.13) en `pyproject.toml` (`requires-python`). Dependencies staan in `pyproject.toml` en zijn vastgelegd in `uv.lock`. uv installeert zo nodig zelf de juiste Python-versie.
+## Beschrijvingen en foto's
+
+Per wijn kan een beschrijving (een klein beetje markdown: alinea's, regels met `- ` als bullets, `**vet**`) en een foto worden opgeslagen, in de tabel `wijn_info`. Die hangt aan de wijn en verdwijnt met hem (cascade): staat een wijn op geen bon meer, dan is de info ook weg. Wijzig je in een bestaande bonregel de naam naar een naam die nog niet bestaat, dan wordt de wijn hernoemd, overal; info en toekenningen blijven dan staan. Bestaat de naam al, dan gaat de regel naar die wijn. Foto's worden bij het opslaan verkleind tot JPEG van hoogstens 1200 px (Pillow) en staan in de database, zodat een kopie van `champagne.db` alles bevat.
+
+Invoeren gaat via het i-tje bij een wijn op *Aankopen* (`/wijn/<id>`). Daar kun je ook de info van een andere wijn overnemen, uit elk jaar; dat is een kopie, geen koppeling. Op de via-pagina opent het i-tje bij een toekenning een popup. Het menu ⋯ van een bestelling heeft *Download PDF* (`document.py`, fpdf2, met de DejaVu-fonts uit `fonts/`): de flessen van die bestelling met per wijn de foto en beschrijving.

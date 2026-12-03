@@ -14,6 +14,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 import backup as backup_module
 import db
+import document
 import logic
 import presentatie
 from logic import CATEGORIEEN, KOSTEN_VERDELINGEN, ZOEK_CATEGORIEEN, ValidatieFout
@@ -33,6 +34,7 @@ app.config.update(
     PERMANENT_SESSION_LIFETIME=timedelta(days=365),
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.environ.get("CHAMPAGNE_HTTPS") == "1",
+    MAX_CONTENT_LENGTH=30 * 1024 * 1024,  # foto's van de telefoon
 )
 DB_PATH = os.environ.get("CHAMPAGNE_DB", os.path.join(app.root_path, "champagne.db"))
 
@@ -226,7 +228,7 @@ def regels_uit_form(f, vias):
     indices = sorted({int(m.group(1)) for k in f if (m := re.fullmatch(r"regel-(\d+)-naam", k))})
     regels = []
     for i in indices:
-        r = {veld: f.get(f"regel-{i}-{veld}") for veld in ("naam", "categorie", "prijs")}
+        r = {veld: f.get(f"regel-{i}-{veld}") for veld in ("naam", "categorie", "prijs", "wine_id")}
         r["verdeling"] = {v["code"]: f.get(f"regel-{i}-via-{v['code']}") for v in vias}
         leeg = all((n or "").strip() in ("", "0") for n in r["verdeling"].values())
         if not (r["naam"] or "").strip() and leeg:
@@ -257,7 +259,46 @@ def aankoop_verwijder(aankoop_id):
 @app.get("/aankopen")
 def aankopen():
     conn, jaar = get_conn(), huidig_jaar()
-    return render_template("aankopen.html", aankopen=logic.aankopen(conn, jaar), kosten=logic.kosten(conn, jaar))
+    return render_template("aankopen.html", aankopen=logic.aankopen(conn, jaar), kosten=logic.kosten(conn, jaar),
+                           info=logic.wijnen_met_info(conn, jaar))
+
+
+# --- wijninfo ----------------------------------------------------------------
+
+@app.route("/wijn/<int:wine_id>", methods=["GET", "POST"])
+def wijn(wine_id):
+    conn, jaar = get_conn(), huidig_jaar()
+    if request.method == "POST":
+        foto = request.files.get("foto")
+        logic.wijn_info_opslaan(conn, jaar, wine_id, request.form.get("beschrijving"),
+                                foto.read() if foto else None, bool(request.form.get("foto_weg")))
+        flash("Opgeslagen.", "ok")
+        return redirect(url_for("wijn", wine_id=wine_id), code=303)
+    info = logic.wijn_info(conn, jaar, wine_id)
+    if info is None:
+        return redirect(url_for("aankopen"))
+    return render_template("wijn.html", i=info, bronnen=logic.info_bronnen(conn, wine_id))
+
+
+@app.post("/voorbeeld")
+def voorbeeld():
+    """Beschrijving zoals hij getoond wordt (het oogje bij het tekstveld)."""
+    return presentatie.markdown(request.form.get("beschrijving"))
+
+
+@app.post("/wijn/<int:wine_id>/overnemen")
+def wijn_overnemen(wine_id):
+    logic.info_overnemen(get_conn(), huidig_jaar(), wine_id, request.form.get("bron_id"))
+    flash("Overgenomen.", "ok")
+    return redirect(url_for("wijn", wine_id=wine_id), code=303)
+
+
+@app.get("/wijn/<int:wine_id>/foto")
+def wijn_foto(wine_id):
+    foto = logic.wijn_foto(get_conn(), huidig_jaar(), wine_id)
+    if foto is None:
+        return "", 404
+    return send_file(BytesIO(foto), mimetype="image/jpeg", max_age=365 * 24 * 3600)  # url heeft ?v=
 
 
 # --- via ---------------------------------------------------------------------
@@ -271,7 +312,18 @@ def via(code):
     ov = next(r for r in logic.overzicht(conn, jaar)["per_via"] if r["via"]["code"] == code)
     return render_template("via.html", v=v, ov=ov, pool=logic.pool(conn, jaar, code),
                            klanten=logic.klanten(conn, jaar, code), vaste=logic.wijnen(conn, jaar, vast=True),
-                           bedragen=logic.klant_bedragen(conn, jaar, code))
+                           bedragen=logic.klant_bedragen(conn, jaar, code), info=logic.wijnen_met_info(conn, jaar))
+
+
+@app.get("/klant/<int:klant_id>/document")
+def klant_document(klant_id):
+    conn, jaar = get_conn(), huidig_jaar()
+    k = logic.klant(conn, jaar, klant_id)
+    if k is None:
+        return redirect(url_for("overzicht"))
+    naam = re.sub(r"[^\w-]+", "-", k["k"]["naam"]).strip("-") or "bestelling"
+    return send_file(BytesIO(document.bestelling_pdf(conn, jaar, klant_id)), mimetype="application/pdf",
+                     download_name=f"champagne-{jaar}-{naam}.pdf")
 
 
 @app.post("/klant/<int:klant_id>/betaald")

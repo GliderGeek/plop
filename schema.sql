@@ -111,3 +111,10 @@ CREATE TABLE IF NOT EXISTS eigen_kosten_deelnemer (
     PRIMARY KEY (kosten_id, via),
     FOREIGN KEY (jaar, via) REFERENCES via(jaar, code)
 );
+
+-- beschrijving (markdown) en foto (JPEG, verkleind) van een wijn; verdwijnt met de wijn
+CREATE TABLE IF NOT EXISTS wijn_info (
+    wine_id INTEGER PRIMARY KEY REFERENCES wine(id) ON DELETE CASCADE,
+    beschrijving TEXT NOT NULL DEFAULT '',
+    foto BLOB
+);

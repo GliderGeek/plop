@@ -27,6 +27,8 @@
     </div>
 
     <div class="wijn-velden">
+      {# de wijn waar de regel naar wees: een nieuwe naam hernoemt die wijn (info blijft) #}
+      <input type="hidden" name="regel-{{ i }}-wine_id" value="{{ r.wine_id if r }}">
       <label class="wijn-los" {{ 'hidden' if is_basis }}>Wijn
         <input name="regel-{{ i }}-naam" list="wijnlijst" autocomplete="off" value="{{ r.naam if r and not is_basis }}"
                placeholder="bijv. Tissier Juliette">

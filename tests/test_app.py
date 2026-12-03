@@ -412,3 +412,29 @@ def test_over_de_jaren(client, conn):
     tekst = client.get("/over-de-jaren").text
     assert 'data-tip="2020 · Luxe: 2 flessen"' in tekst and "Als tabel" in tekst
     assert 'href="/over-de-jaren"' in tekst  # in het jaarmenu
+
+
+def test_wijnpagina_foto_en_pdf(client, conn):
+    from test_logic import foto
+    klant_id = logic.klant_opslaan(conn, J, None, "dd", "Piet", "", 0, 1, {})
+    logic.aankoop_opslaan(conn, J, None, "", [{"naam": "Krug", "categorie": "luxe", "verdeling": {"dd": 1}}])
+    wine_id = conn.execute("SELECT id FROM wine WHERE naam = 'Krug'").fetchone()["id"]
+    logic.toekenning_wijzig(conn, J, klant_id, wine_id, 1)
+    assert f'/wijn/{wine_id}"' in client.get("/aankopen").text
+
+    r = client.post(f"/wijn/{wine_id}", data={"beschrijving": "- **Smaak:** fris",
+                                              "foto": (io.BytesIO(foto(formaat="JPEG")), "krug.jpg")},
+                    content_type="multipart/form-data", follow_redirects=True)
+    assert "**Smaak:** fris" in r.text and f"/wijn/{wine_id}/foto" in r.text
+    assert client.post("/voorbeeld", data={"beschrijving": "- **Smaak:** fris"}).text == \
+        "<ul><li><strong>Smaak:</strong> fris</li></ul>"
+    r = client.get(f"/wijn/{wine_id}/foto")
+    assert r.status_code == 200 and r.mimetype == "image/jpeg"
+
+    tekst = client.get("/via/dd").text
+    assert f'popovertarget="info-{wine_id}"' in tekst and f'id="info-{wine_id}"' in tekst
+    assert f"/klant/{klant_id}/document" in tekst
+
+    r = client.get(f"/klant/{klant_id}/document")
+    assert r.mimetype == "application/pdf" and r.data.startswith(b"%PDF")
+
